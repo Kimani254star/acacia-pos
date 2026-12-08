@@ -26,7 +26,7 @@ window.addEventListener('appinstalled',hide)})();</script><meta name="viewport" 
 <header><b id="hOrg"></b></header>
 <main>
 <section id="dash" aria-label="Dashboard"></section>
-<section class="left"><div class="bar"><input id="q" placeholder="Search item or scan SKU, press Enter" autocomplete="off"><select id="wh"></select></div><div id="count" class="count"></div><div id="grid"></div></section>
+<section class="left"><div class="bar"><input id="q" placeholder="Search item, or scan a barcode / SKU" autocomplete="off"><button id="bScan" type="button" class="btn alt" title="Scan with camera" aria-label="Scan with camera">📷</button><select id="wh"></select></div><div id="count" class="count"></div><div id="grid"></div></section>
 <aside class="right">
 <div class="cust"><select id="cu"></select></div>
 <div id="cart"></div>
@@ -58,7 +58,9 @@ window.addEventListener('appinstalled',hide)})();</script><meta name="viewport" 
 <div class="modal" id="mImg"><div class="box wide imgbox"><h2 id="imgTitle"></h2><div class="imgwrap"><img id="imgBig" alt=""></div><div class="row"><button class="btn alt" data-x>Close</button><button class="btn alt" id="imgChange">📷 Change picture</button><button class="btn gold" id="imgAdd" style="flex:1;padding:12px">Add to cart</button></div></div></div>
 <div class="modal" id="mPref"><div class="box"><h2>Preferences</h2><div class="theme-row"><label for="themeSel">Theme</label><select id="themeSel"><option value="auto">Automatic (device)</option><option value="light">Light</option><option value="dark">Dark</option></select></div><div data-acacia-appearance></div><div class="row"><button class="btn alt" data-x>Close</button></div></div></div>
 <div class="modal" id="mRep"><div class="box wide"><h2>Reports</h2><div class="row"><label>From</label><input id="rFrom" type="date"><label>To</label><input id="rTo" type="date"><button class="btn alt" data-rq="0">Today</button><button class="btn alt" data-rq="6">7 days</button><button class="btn alt" data-rq="29">30 days</button></div><div id="rBody"></div><div class="row"><button class="btn alt" data-x>Close</button></div></div></div>
-<div class="modal" id="mToday"><div class="box wide"><h2>Sales today</h2><div id="tdBody"></div><div class="row"><button class="btn alt" data-x>Close</button></div></div></div>
+<div class="modal" id="mToday"><div class="box wide"><h2>Sales</h2><div id="tdBody"></div><div class="row"><button class="btn alt" data-x>Close</button></div></div></div>
+<div class="modal" id="mRefund"><div class="box wide"><h2>Refund</h2><div id="rfBody"></div><div class="row"><button class="btn alt" data-x>Cancel</button><button class="btn gold" id="rfGo">Refund &amp; restock</button></div></div></div>
+<div class="modal" id="mScan"><div class="box"><h2>Scan an item</h2><video id="scanVid" playsinline muted style="width:100%;border-radius:10px;background:#000"></video><div id="scanMsg" style="color:var(--mut);margin:8px 0">Point the camera at a barcode.</div><div class="row"><button class="btn alt" data-x>Done</button></div></div></div>
 <div class="modal" id="mShift"><div class="box"><h2>Shift</h2><div id="shBody"></div><div class="row"><button class="btn alt" data-x>Close</button></div></div></div>
 <div class="modal" id="mHeld"><div class="box"><h2>Held sales</h2><div id="hdBody"></div><div class="row"><button class="btn alt" data-x>Close</button></div></div></div>
 <div class="modal" id="mDone"><div class="box"><h2>Sale complete</h2><div class="due" id="dTot"></div><div class="row"><label>Change</label><span class="chg" id="dChg"></span></div><div id="dNote" style="color:var(--mut)"></div>

@@ -49,11 +49,11 @@ async function login(){
   }catch(x){$("err").textContent="Could not reach Acacia. Check your connection."}finally{$("lb").disabled=false}
 }
 async function loadAll(){
-  var keys="warehouses,customers,banks,orgInfo,priceList,appBaseCurrency,appDecimalPlaces,posSettings,posShifts,invoices,posPayments,appAddons,inventory,posItemImages,chartOfAccounts";
+  var keys="warehouses,customers,banks,orgInfo,priceList,appBaseCurrency,appDecimalPlaces,posSettings,posShifts,posRefunds,invoices,posPayments,appAddons,inventory,posItemImages,chartOfAccounts";
   var r1=await rest("company_state?company_id=eq."+encodeURIComponent(S.companyId)+"&select=key,value&key=in.("+keys+")"),a=await r1.json();
   var r2=await rest("company_state?company_id=eq."+encodeURIComponent(S.companyId)+"&select=key,value&key=like."+encodeURIComponent("inventory_*")),b=await r2.json();
   var n={inv:{},invKey:{}};a.concat(b).forEach(function(x){var v=parse(x.value);if(x.key.indexOf("inventory_")===0){n.inv[x.key.slice(10)]=Array.isArray(v)?v:[];n.invKey[x.key.slice(10)]=x.key}else n[x.key]=v});
-  ["warehouses","customers","banks","priceList","invoices","posPayments","posShifts","chartOfAccounts"].forEach(function(k){if(!Array.isArray(n[k]))n[k]=[]});
+  ["warehouses","customers","banks","priceList","invoices","posPayments","posShifts","posRefunds","chartOfAccounts"].forEach(function(k){if(!Array.isArray(n[k]))n[k]=[]});
   if(!n.orgInfo||typeof n.orgInfo!=="object")n.orgInfo={};if(!n.posItemImages||typeof n.posItemImages!=="object"||Array.isArray(n.posItemImages))n.posItemImages={};if(!n.posSettings||typeof n.posSettings!=="object")n.posSettings={};
   if(Array.isArray(n.inventory)&&n.inventory.length&&!Object.keys(n.inv).length){n.inv.Main=n.inventory;n.invKey.Main="inventory"}
   D=n;
@@ -82,7 +82,7 @@ function pending(){var m={};function add(l){var k=low(l.sku)||low(l.desc);m[k]=(
   (D.invoices||[]).forEach(function(i){if(i&&i.source==="POS"&&!i.acx&&!i.stockDone)(i.items||[]).forEach(add)});lsg("pos_queue",[]).forEach(function(q){if(!q.invoice.stockDone)(q.invoice.items||[]).forEach(add)});return m}
 function catalogue(){var out=[],pen=pending(),sel=$("wh").value,t=low(term);
   Object.keys(D.inv).forEach(function(w){if(sel&&w!==sel)return;D.inv[w].forEach(function(it){if(!it||it.active===false||!it.name)return;
-    if(t&&low(it.name).indexOf(t)<0&&low(it.sku).indexOf(t)<0)return;
+    if(t&&low(it.name).indexOf(t)<0&&codesOf(it).every(function(c){return c.indexOf(t)<0}))return;
     var k=low(it.sku)||low(it.name),have=(Number(it.qty)||0)-(pen[k]||0);out.push({it:it,wh:w,have:have,price:price(it,w)})})});
   return out.sort(function(a,b){return a.it.name.localeCompare(b.it.name)})}
 function itemImg(it){var k=it.sku||it.name,v=it.image||it.imageUrl||it.photo||it.img||it.picture||it.itemImage||(D.posItemImages||{})[k];return typeof v==="string"&&/^(data:image\/|https?:\/\/)/.test(v)?v:""}
@@ -141,7 +141,7 @@ $("cart").addEventListener("change",function(e){var t=e.target,i=+t.dataset.i,l=
 function render(){renderGrid();renderCart();hdr()}
 $("q").addEventListener("input",function(){term=this.value;renderGrid()});
 $("q").addEventListener("keydown",function(e){if(e.key!=="Enter")return;var t=low(this.value);if(!t)return;
-  var all=catalogue(),hit=all.find(function(x){return low(x.it.sku)===t})||(all.length===1?all[0]:null);if(hit){addToCart(hit);this.value="";term="";renderGrid()}else toast("No exact SKU match")});
+  var hit=findByCode(t);if(!hit){var all=catalogue();hit=all.length===1?all[0]:null}if(hit){var n0=cart.reduce(function(s,l){return s+l.qty},0);addToCart(hit);if(cart.reduce(function(s,l){return s+l.qty},0)>n0)beep();this.value="";term="";renderGrid()}else toast("No item matches that code")});
 $("wh").addEventListener("change",renderGrid);
 $("bClr").onclick=function(){if(cart.length&&confirm("Clear this sale?")){cart=[];renderCart()}};
 $("bHold").onclick=function(){if(!cart.length)return;var h=lsg("pos_held",[]);h.push({id:Date.now(),at:new Date().toISOString(),customer:$("cu").value,cart:cart});lss("pos_held",h);cart=[];renderCart();toast("Sale held")};
@@ -151,7 +151,7 @@ $("hdBody").onclick=function(e){var b=e.target.closest("button");if(!b)return;va
 
 /* ---------- modals ---------- */
 var MODPG=["mShift","mHeld","mToday","mRep","mPref","mSet"];function closeMods(){MODPG.forEach(function(k){var e=$(k);if(e)e.classList.remove("on")})}
-function open_(id){if(MODPG.indexOf(id)>-1)closeMods();$(id).classList.add("on")}function close_(){document.querySelectorAll(".modal.on").forEach(function(m){m.classList.remove("on")})}
+function open_(id){if(MODPG.indexOf(id)>-1)closeMods();$(id).classList.add("on")}function close_(){stopScan();document.querySelectorAll(".modal.on").forEach(function(m){m.classList.remove("on")})}
 document.addEventListener("click",function(e){if(e.target.hasAttribute&&e.target.hasAttribute("data-x"))close_()});
 
 /* ---------- payment ---------- */
@@ -251,22 +251,110 @@ function shiftOpen(){return!!myShift()}
 function hdr(){var s=myShift(),q=lsg("pos_queue",[]).length;$("hShift").textContent=s?("Shift open · "+cfg().till):"No shift open";$("hNet").textContent=q?q+" waiting to upload":(navigator.onLine?"Online":"Offline");renderDash()}
 function shiftSales(s){return(D.invoices||[]).filter(function(i){return i&&i.source==="POS"&&i.pos&&i.pos.till===s.till&&i.pos.at>=s.openedAt&&(!s.closedAt||i.pos.at<=s.closedAt)})}
 function cashIn(list){var t=0;list.forEach(function(i){var cash=0,tend=0;(i.pos.tenders||[]).forEach(function(x){if(x.m==="Cash")cash+=Number(x.a)||0});t+=cash-(Number(i.pos.change)||0)});return r2(t)}
+function shiftRefunds(s){return(D.posRefunds||[]).filter(function(r){return r&&r.till===s.till&&r.at>=s.openedAt&&(!s.closedAt||r.at<=s.closedAt)})}
+function cashRefunded(s){return r2(shiftRefunds(s).filter(function(r){return r.method==="Cash"}).reduce(function(a,r){return a+(Number(r.amount)||0)},0))}
+function shiftExpected(s){return r2((Number(s.openingFloat)||0)+cashIn(shiftSales(s))-cashRefunded(s))}
+function shiftData(s){var l=shiftSales(s),rf=shiftRefunds(s),by={},vat=0,dis=0,tot=0,acct=0,units={};
+  l.forEach(function(i){tot+=Number(i.totalKES)||0;vat+=Number(i.vat)||0;dis+=Number(i.discount)||0;
+    ((i.pos&&i.pos.tenders)||[]).forEach(function(x){var a=Number(x.a)||0;if(x.m==="On account"){acct+=a;return}by[x.m]=(by[x.m]||0)+a-(x.m==="Cash"?Number(i.pos.change)||0:0)});
+    (i.items||[]).forEach(function(it){var n=it.desc||"Item";units[n]=(units[n]||0)+(Number(it.qty)||0)})});
+  var refT=rf.reduce(function(a,r){return a+(Number(r.amount)||0)},0);
+  return{l:l,rf:rf,by:by,vat:r2(vat),dis:r2(dis),tot:r2(tot),acct:r2(acct),refT:r2(refT),exp:shiftExpected(s),cashRef:cashRefunded(s),net:r2(tot-refT),units:units}}
+function printDoc(html){var f=document.createElement("iframe");f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0";document.body.appendChild(f);f.contentDocument.open();f.contentDocument.write(html);f.contentDocument.close();
+  setTimeout(function(){f.contentWindow.focus();f.contentWindow.print();setTimeout(function(){f.remove()},2000)},250)}
+var DOCCSS="body{font:12px monospace;width:72mm;margin:0 auto;padding:4mm}table{width:100%;border-collapse:collapse}td{padding:1px 0}.r{text-align:right}h3,p{text-align:center;margin:2px 0}hr{border:0;border-top:1px dashed #000}";
+function shiftReportHtml(s){var d=shiftData(s),o=D.orgInfo||{},cn=cur(),closed=!!s.closedAt;
+  var tend=Object.keys(d.by).map(function(k){return"<tr><td>"+esc(k)+'</td><td class="r">'+money(d.by[k])+"</td></tr>"}).join("");
+  var top=Object.keys(d.units).sort(function(a,b){return d.units[b]-d.units[a]}).slice(0,5).map(function(k){return"<tr><td>"+esc(k)+'</td><td class="r">'+d.units[k]+"</td></tr>"}).join("");
+  var cnt=closed?(Number(s.counted)||0):null,exp=closed&&s.expected!=null?Number(s.expected):d.exp;
+  return'<html><head><title>Shift report</title><style>'+DOCCSS+'</style></head><body><h3>'+esc(o.name||S.companyName)+"</h3><p><b>"+(closed?"END OF DAY REPORT":"SHIFT REPORT (SO FAR)")+"</b></p><hr>"+
+   "<p>Till: "+esc(s.till)+" · Cashier: "+esc(s.cashier||"")+"</p><p>Opened: "+new Date(s.openedAt).toLocaleString()+"</p>"+(closed?"<p>Closed: "+new Date(s.closedAt).toLocaleString()+"</p>":"<p>Printed: "+new Date().toLocaleString()+"</p>")+"<hr>"+
+   '<table><tr><td>Sales</td><td class="r">'+d.l.length+'</td></tr><tr><td>Total sold '+cn+'</td><td class="r">'+money(d.tot)+'</td></tr><tr><td>Discounts</td><td class="r">'+money(d.dis)+'</td></tr><tr><td>VAT included</td><td class="r">'+money(d.vat)+'</td></tr><tr><td>Refunds ('+d.rf.length+')</td><td class="r">-'+money(d.refT)+'</td></tr><tr><td><b>Net sales</b></td><td class="r"><b>'+money(d.net)+"</b></td></tr></table><hr>"+
+   "<p><b>Payments</b></p><table>"+(tend||'<tr><td colspan="2">None</td></tr>')+(d.acct?'<tr><td>On account (credit)</td><td class="r">'+money(d.acct)+"</td></tr>":"")+"</table><hr>"+
+   "<p><b>Cash drawer</b></p><table><tr><td>Opening cash</td><td class=\"r\">"+money(s.openingFloat)+'</td></tr><tr><td>Cash sales (net of change)</td><td class="r">'+money(cashIn(d.l))+'</td></tr><tr><td>Cash refunds</td><td class="r">-'+money(d.cashRef)+'</td></tr><tr><td><b>Expected cash</b></td><td class="r"><b>'+money(exp)+"</b></td></tr>"+
+   (closed?'<tr><td>Counted cash</td><td class="r">'+money(cnt)+'</td></tr><tr><td><b>Difference</b></td><td class="r"><b>'+(Number(s.variance)>0?"+":"")+money(s.variance)+"</b></td></tr>":"")+"</table>"+
+   (top?"<hr><p><b>Top items (units)</b></p><table>"+top+"</table>":"")+"<hr><p>Signed: ____________________</p></body></html>"}
+function shiftSummary(s){var d=shiftData(s),closed=!!s.closedAt,exp=closed&&s.expected!=null?Number(s.expected):d.exp;
+  var tend=Object.keys(d.by).map(function(k){return"<tr><td>"+esc(k)+'</td><td class="r">'+money(d.by[k])+"</td></tr>"}).join("");
+  return'<table><tr><td>Sales</td><td class="r">'+d.l.length+'</td></tr><tr><td>Total sold</td><td class="r">'+money(d.tot)+"</td></tr>"+(d.rf.length?'<tr><td>Refunds ('+d.rf.length+')</td><td class="r">-'+money(d.refT)+'</td></tr><tr><td><b>Net sales</b></td><td class="r"><b>'+money(d.net)+"</b></td></tr>":"")+tend+
+   '<tr><td>Opening cash</td><td class="r">'+money(s.openingFloat)+"</td></tr>"+(d.cashRef?'<tr><td>Cash refunds</td><td class="r">-'+money(d.cashRef)+"</td></tr>":"")+'<tr><td>Expected cash in drawer</td><td class="r"><b>'+money(exp)+"</b></td></tr>"+
+   (closed?'<tr><td>Counted cash</td><td class="r">'+money(s.counted)+'</td></tr><tr><td>Difference</td><td class="r"><b style="color:'+(Number(s.variance)===0?"inherit":(Number(s.variance)<0?"#c0392b":"#b7791f"))+'">'+(Number(s.variance)>0?"+":"")+money(s.variance)+"</b></td></tr>":"")+"</table>"}
 $("bShift").onclick=function(){var s=myShift(),h="";
   if(!s)h='<div class="row"><label>Opening cash</label><input id="shF" type="number" min="0" step="any" value="0"></div><button class="btn gold" id="shGo">Open shift</button>';
-  else{var l=shiftSales(s),exp=r2((Number(s.openingFloat)||0)+cashIn(l)),tot=l.reduce(function(a,i){return a+(Number(i.totalKES)||0)},0);
-    h='<p>Opened '+new Date(s.openedAt).toLocaleString()+' by '+esc(s.cashier)+'</p><table><tr><td>Sales</td><td class="r">'+l.length+'</td></tr><tr><td>Total sold</td><td class="r">'+money(tot)+'</td></tr><tr><td>Opening cash</td><td class="r">'+money(s.openingFloat)+'</td></tr><tr><td>Expected cash in drawer</td><td class="r"><b>'+money(exp)+'</b></td></tr></table><div class="row"><label>Counted cash</label><input id="shC" type="number" min="0" step="any"></div><button class="btn bad" id="shGo">Close shift</button>'}
+  else h='<p>Opened '+new Date(s.openedAt).toLocaleString()+' by '+esc(s.cashier)+'</p>'+shiftSummary(s)+'<div class="row"><label>Counted cash</label><input id="shC" type="number" min="0" step="any"></div><div class="row"><button class="btn alt" id="shPrint">Print shift report</button><button class="btn bad" id="shGo">Close shift &amp; print report</button></div>';
   $("shBody").innerHTML=h;open_("mShift");
+  if($("shPrint"))$("shPrint").onclick=function(){printDoc(shiftReportHtml(s))};
   $("shGo").onclick=async function(){this.disabled=true;try{
-    if(!s){var f=parseFloat($("shF").value)||0,n={id:Date.now(),till:cfg().till,cashier:S.name,openedAt:new Date().toISOString(),openingFloat:f};await mutate("posShifts",function(a){a=Array.isArray(a)?a:[];a.push(n);return a},[])}
-    else{var cc=parseFloat($("shC").value);if(isNaN(cc)){toast("Enter the counted cash");this.disabled=false;return}var l2=shiftSales(s),ex=r2((Number(s.openingFloat)||0)+cashIn(l2));
-      await mutate("posShifts",function(a){a=Array.isArray(a)?a:[];a.forEach(function(x){if(x.id===s.id){x.closedAt=new Date().toISOString();x.counted=cc;x.expected=ex;x.variance=r2(cc-ex);x.closedBy=S.name}});return a},[]);toast("Shift closed. Variance "+money(cc-ex))}
-    await loadAll();hdr();close_()}catch(e){toast(e.message);this.disabled=false}}};
+    if(!s){var f=parseFloat($("shF").value)||0,n={id:Date.now(),till:cfg().till,cashier:S.name,openedAt:new Date().toISOString(),openingFloat:f};await mutate("posShifts",function(a){a=Array.isArray(a)?a:[];a.push(n);return a},[]);await loadAll();hdr();close_()}
+    else{var cc=parseFloat($("shC").value);if(isNaN(cc)){toast("Enter the counted cash");this.disabled=false;return}var ex=shiftExpected(s);
+      await mutate("posShifts",function(a){a=Array.isArray(a)?a:[];a.forEach(function(x){if(x.id===s.id){x.closedAt=new Date().toISOString();x.counted=cc;x.expected=ex;x.variance=r2(cc-ex);x.closedBy=S.name}});return a},[]);
+      await loadAll();hdr();
+      var cs=(D.posShifts||[]).find(function(x){return x&&x.id===s.id})||s;
+      $("shBody").innerHTML='<p><b>Shift closed.</b> Here is the end-of-day report.</p>'+shiftSummary(cs)+'<div class="row"><button class="btn gold" id="shPr2">Print report</button></div>';
+      $("shPr2").onclick=function(){printDoc(shiftReportHtml(cs))};printDoc(shiftReportHtml(cs));toast("Shift closed. Difference "+money(cc-ex))}
+  }catch(e){toast(e.message);this.disabled=false}}};
 
-/* ---------- today ---------- */
-$("bToday").onclick=function(){var c=cfg(),t=today(),l=(D.invoices||[]).filter(function(i){return i&&i.source==="POS"&&i.date===t}).sort(function(a,b){return String(b.pos&&b.pos.at).localeCompare(String(a.pos&&a.pos.at))}),by={},tot=0;
+/* ---------- sales (today or any day) + refunds ---------- */
+function refundedMap(id){var m={};(D.posRefunds||[]).forEach(function(r){if(r&&String(r.invoiceId)===String(id))(r.items||[]).forEach(function(x){var k=low(x.sku)+"|"+low(x.desc);m[k]=(m[k]||0)+(Number(x.qty)||0)})});return m}
+function refundedAmt(id){return r2((D.posRefunds||[]).filter(function(r){return r&&String(r.invoiceId)===String(id)}).reduce(function(a,r){return a+(Number(r.amount)||0)},0))}
+function fullyRefunded(inv){var m=refundedMap(inv.id),any=false;return(inv.items||[]).every(function(l){if(l.type&&low(l.type)!=="product")return true;any=true;return(m[low(l.sku)+"|"+low(l.desc)]||0)>=(Number(l.qty)||0)-1e-9})&&any}
+var tdList=[];
+function renderToday(d){var l=(D.invoices||[]).filter(function(i){return i&&i.source==="POS"&&i.date===d}).sort(function(a,b){return String(b.pos&&b.pos.at).localeCompare(String(a.pos&&a.pos.at))}),by={},tot=0,rfs=(D.posRefunds||[]).filter(function(r){return r&&r.date===d}),rt=0;
+  tdList=l;rfs.forEach(function(r){rt+=Number(r.amount)||0});
   l.forEach(function(i){tot+=Number(i.totalKES)||0;(i.pos&&i.pos.tenders||[]).forEach(function(x){by[x.m]=(by[x.m]||0)+(Number(x.a)||0)-(x.m==="Cash"?Number(i.pos.change)||0:0)})});
-  $("tdBody").innerHTML='<p><b>'+l.length+' sale(s)</b> · total '+cur()+' '+money(tot)+'</p><p>'+Object.keys(by).map(function(k){return esc(k)+": "+money(by[k])}).join(" · ")+'</p><table><tr><th>No.</th><th>Time</th><th>Till</th><th>Customer</th><th class="r">Total</th><th></th></tr>'+l.map(function(i,n){return'<tr><td>'+esc(i.invoiceNumber)+'</td><td>'+(i.pos?new Date(i.pos.at).toLocaleTimeString():"")+'</td><td>'+esc(i.pos&&i.pos.till)+'</td><td>'+esc(i.customer)+'</td><td class="r">'+money(i.totalKES)+'</td><td><button class="btn alt" data-p="'+n+'">Reprint</button></td></tr>'}).join("")+'</table>';
-  $("tdBody").onclick=function(e){var b=e.target.closest("[data-p]");if(b)printReceipt(l[+b.dataset.p])};open_("mToday")};
+  $("tdBody").innerHTML='<div class="row"><label>Date</label><input id="tdDate" type="date" value="'+esc(d)+'"></div><p><b>'+l.length+' sale(s)</b> · total '+cur()+' '+money(tot)+(rfs.length?' · refunds -'+money(rt)+' · net '+money(tot-rt):"")+'</p><p>'+Object.keys(by).map(function(k){return esc(k)+": "+money(by[k])}).join(" · ")+'</p><div style="overflow-x:auto"><table><tr><th>No.</th><th>Time</th><th>Till</th><th>Customer</th><th class="r">Total</th><th></th></tr>'+l.map(function(i,n){var ra=refundedAmt(i.id),fr=fullyRefunded(i);return'<tr><td>'+esc(i.invoiceNumber)+'</td><td>'+(i.pos?new Date(i.pos.at).toLocaleTimeString():"")+'</td><td>'+esc(i.pos&&i.pos.till)+'</td><td>'+esc(i.customer)+'</td><td class="r">'+money(i.totalKES)+(ra?'<br><small style="color:#c0392b">refunded '+money(ra)+'</small>':"")+'</td><td style="white-space:nowrap"><button class="btn alt" data-p="'+n+'">Reprint</button> <button class="btn alt" data-rf="'+n+'"'+(fr?" disabled":"")+'>'+(fr?"Refunded":"Refund")+'</button></td></tr>'}).join("")+'</table></div>'+(l.length?"":'<div class="empty">No POS sales on this date.</div>');
+  $("tdDate").onchange=function(){renderToday(this.value||today())};
+  $("tdBody").onclick=function(e){var b=e.target.closest("[data-p]");if(b)return printReceipt(tdList[+b.dataset.p]);var r=e.target.closest("[data-rf]");if(r&&!r.disabled)openRefund(tdList[+r.dataset.rf])}}
+$("bToday").onclick=function(){renderToday(today());open_("mToday")};
+
+var refInv=null;
+function openRefund(inv){
+  if(String(inv.saleType)==="Credit"||Number(inv.balance)>0){toast("Credit or unpaid sale: issue a credit note in Acacia Books instead.");return}
+  refInv=inv;var m=refundedMap(inv.id),meths=[];((inv.pos&&inv.pos.tenders)||[]).forEach(function(t){if(t.m&&t.m!=="On account"&&meths.indexOf(t.m)<0)meths.push(t.m)});if(meths.indexOf("Cash")<0)meths.push("Cash");
+  var rows=(inv.items||[]).map(function(l,n){if(l.type&&low(l.type)!=="product")return"";var sold=Number(l.qty)||0,done=m[low(l.sku)+"|"+low(l.desc)]||0,rem=Math.max(sold-done,0),unit=sold?(Number(l.totalWithVat!=null?l.totalWithVat:(Number(l.price)||0)*sold)/sold):0;
+    return'<tr><td>'+esc(l.desc)+'</td><td class="r">'+sold+'</td><td class="r">'+done+'</td><td class="r"><input type="number" min="0" max="'+rem+'" step="any" value="0" data-n="'+n+'" data-u="'+unit+'" style="width:84px"'+(rem?"":" disabled")+'></td><td class="r" data-v="'+n+'">0.00</td></tr>'}).join("");
+  $("rfBody").innerHTML='<p>Receipt <b>'+esc(inv.invoiceNumber)+'</b> · '+esc(inv.customer||"")+'</p><div style="overflow-x:auto"><table><tr><th>Item</th><th class="r">Sold</th><th class="r">Already refunded</th><th class="r">Return</th><th class="r">Value</th></tr>'+rows+'</table></div>'+
+   '<div class="row"><label>Refund total</label><b id="rfTot">'+cur()+' 0.00</b></div><div class="row"><label>Pay back by</label><select id="rfM">'+meths.map(function(x){return"<option>"+esc(x)+"</option>"}).join("")+'</select></div>'+
+   '<div class="row"><label>Reason</label><select id="rfR"><option>Damaged item</option><option>Wrong item</option><option>Customer changed mind</option><option>Price error</option><option>Other</option></select></div>'+
+   '<p style="color:var(--mut);font-size:12px">Stock goes back to the same warehouse and cash refunds come off the drawer. Also post a credit note in Acacia Books for the ledger (and eTIMS if the sale was fiscalised).</p>';
+  open_("mRefund")}
+$("rfBody").addEventListener("input",function(e){var i=e.target;if(!i.dataset||i.dataset.n==null)return;var max=Number(i.max)||0,v=Math.min(Math.max(Number(i.value)||0,0),max);if(Number(i.value)>max)i.value=max;
+  var u=Number(i.dataset.u)||0;document.querySelector('[data-v="'+i.dataset.n+'"]').textContent=money(v*u);
+  var t=0;document.querySelectorAll("#rfBody input[data-n]").forEach(function(x){t+=Math.min(Math.max(Number(x.value)||0,0),Number(x.max)||0)*(Number(x.dataset.u)||0)});$("rfTot").textContent=cur()+" "+money(t)});
+function addBackArr(arr,lines){lines.forEach(function(l){var k=low(l.sku),nm=low(l.desc);var c=arr.filter(function(x){return x&&(k&&x.sku?low(x.sku)===k:low(x.name)===nm)});if(c.length>1){var n2=c.filter(function(x){return low(x.name)===nm});c=n2.length?[n2[0]]:[]}var it=c[0];if(!it){try{console.warn("[pos] refund stock not restored: no unique match for",l.sku,l.desc)}catch(e){}return}
+    var q=Number(l.qty)||0;it.qty=(parseFloat(it.qty)||0)+q;
+    if(Array.isArray(it.batches)&&it.batches.length){var ex=function(b){return b.expiryDate||b.expiry||""},b=it.batches.slice().sort(function(x,y){var p=ex(x),r=ex(y);return p||r?p?r?new Date(r)-new Date(p):-1:1:0})[0];b.qty=(parseFloat(b.qty)||0)+q}});
+  return arr}
+$("rfGo").onclick=async function(){var inv=refInv;if(!inv)return;if(!navigator.onLine){toast("Refunds need a connection. Try again when you are online.");return}
+  var items=[],amount=0;document.querySelectorAll("#rfBody input[data-n]").forEach(function(x){var q=Math.min(Math.max(Number(x.value)||0,0),Number(x.max)||0);if(q<=0)return;var l=inv.items[+x.dataset.n],u=Number(x.dataset.u)||0;
+    items.push({sku:l.sku||"",desc:l.desc,qty:q,unit:r2(u),total:r2(q*u),warehouse:l.warehouse||"Main",type:l.type||"product"});amount+=q*u});
+  if(!items.length){toast("Enter how many of each item are coming back");return}amount=r2(amount);
+  var btn=this;btn.disabled=true;
+  var rec={id:Date.now(),invoiceId:inv.id,invoiceNumber:inv.invoiceNumber,customer:inv.customer||"",date:today(),at:new Date().toISOString(),till:cfg().till,cashier:S.name,items:items,amount:amount,method:$("rfM").value,reason:$("rfR").value,restocked:false,source:"POS"};
+  try{await mutate("posRefunds",function(a){a=Array.isArray(a)?a:[];a.push(rec);return a},[]);
+    var by={};items.forEach(function(l){var w=l.warehouse||"Main";(by[w]=by[w]||[]).push(l)});var okAll=true;
+    for(var w in by){var key=(D.invKey||{})[w];if(!key){okAll=false;continue}try{await mutate(key,function(a){return addBackArr(Array.isArray(a)?a:[],by[w])},[])}catch(e){okAll=false}}
+    if(okAll)await mutate("posRefunds",function(a){a=Array.isArray(a)?a:[];a.forEach(function(x){if(x.id===rec.id)x.restocked=true});return a},[]);
+    await loadAll();renderGrid();hdr();close_();open_("mToday");renderToday(($("tdDate")&&$("tdDate").value)||today());
+    toast(okAll?"Refund recorded and stock restored":"Refund recorded, but some stock could not be restored. Check stock.");
+    printDoc('<html><head><title>Refund</title><style>'+DOCCSS+'</style></head><body><h3>'+esc((D.orgInfo||{}).name||S.companyName)+'</h3><p><b>REFUND SLIP</b></p><hr><p>'+esc(rec.invoiceNumber)+" · "+new Date(rec.at).toLocaleString()+"</p><p>Cashier: "+esc(rec.cashier)+" · "+esc(rec.till)+"</p><hr><table>"+items.map(function(l){return"<tr><td>"+esc(l.desc)+" x "+l.qty+'</td><td class="r">'+money(l.total)+"</td></tr>"}).join("")+'</table><hr><table><tr><td><b>REFUND '+cur()+'</b></td><td class="r"><b>'+money(amount)+"</b></td></tr><tr><td>Paid back by</td><td class=\"r\">"+esc(rec.method)+"</td></tr></table><p>Reason: "+esc(rec.reason)+"</p><hr><p>Customer signature: ______________</p></body></html>")
+  }catch(e){toast("Refund failed: "+(e.message||e))}finally{btn.disabled=false}};
+
+/* ---------- barcode scanning (USB scanner + camera) ---------- */
+function codesOf(it){return[it.sku,it.barcode,it.barCode,it.ean,it.upc,it.gtin,it.code].map(function(v){return low(v)}).filter(Boolean)}
+function findByCode(t){t=low(t);if(!t)return null;var t0=term;term="";var all=catalogue();term=t0;return all.find(function(x){return codesOf(x.it).indexOf(t)>-1})||null}
+function beep(){try{var a=beep.c||(beep.c=new(window.AudioContext||window.webkitAudioContext)()),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(a.destination);o.start();setTimeout(function(){o.stop()},90)}catch(e){}}
+var scanStream=null,scanTimer=null,lastScan={c:"",t:0};
+function stopScan(){clearInterval(scanTimer);scanTimer=null;if(scanStream){scanStream.getTracks().forEach(function(t){t.stop()});scanStream=null}}
+function scanCode(code){var now=Date.now();if(code===lastScan.c&&now-lastScan.t<1800)return;lastScan={c:code,t:now};var hit=findByCode(code),m=$("scanMsg");
+  if(hit){var n0=cart.reduce(function(s,l){return s+l.qty},0);addToCart(hit);var n1=cart.reduce(function(s,l){return s+l.qty},0);if(n1>n0){beep();if(m)m.textContent="Added "+hit.it.name}}else{if(m)m.textContent="No item matches "+code;toast("No item matches "+code)}}
+$("bScan").onclick=async function(){
+  if(!("BarcodeDetector" in window)||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast("Camera scanning is not available in this browser. Use a USB scanner or type the code.");return}
+  try{var det=new BarcodeDetector();scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});var v=$("scanVid");v.srcObject=scanStream;await v.play();$("scanMsg").textContent="Point the camera at a barcode.";open_("mScan");
+    scanTimer=setInterval(async function(){try{var r=await det.detect(v);if(r&&r.length)scanCode(r[0].rawValue)}catch(e){}},350)}catch(e){stopScan();toast("Could not open the camera: "+(e.message||e))}};
+/* a USB scanner types fast then presses Enter: if you are on the Sell screen and nothing is focused, send the keys to the search box */
+document.addEventListener("keydown",function(e){if(e.ctrlKey||e.metaKey||e.altKey||!e.key||e.key.length!==1)return;var t=e.target;if(t&&/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))return;
+  if($("app").classList.contains("v-dash")||document.querySelector(".modal.on"))return;$("q").focus()});
 
 
 /* ---------- reports (top bar > Reports) ---------- */
@@ -333,7 +421,7 @@ var DZ=(function(){
     return{s:iso(s),e:iso(t),ps:iso(ps),pe:iso(pe),n:n,sd:s,psd:ps}}
   function series(items,from,n,B){var a=new Array(B).fill(0),span=n/B;
     items.forEach(function(it){var d=String(it.date||"").slice(0,10);if(!d)return;var k=Math.round((new Date(d+"T00:00:00")-from)/864e5);if(k<0||k>=n)return;
-      var b=n===1?Math.min(B-1,Math.floor(it.hour/2)):Math.min(B-1,Math.floor(k/span));a[b]+=it.v});return a}
+      var b=n===1?Math.min(B-1,Math.floor(it.hour/2)):Math.min(B-1,Math.floor(k/span));a[b]+=it.v});return a.map(function(v){return Math.max(0,v)})}
   function smooth(p){var d="M"+p[0][0].toFixed(1)+","+p[0][1].toFixed(1);for(var i=1;i<p.length;i++){var cx=(p[i-1][0]+p[i][0])/2;d+=" C"+cx.toFixed(1)+","+p[i-1][1].toFixed(1)+" "+cx.toFixed(1)+","+p[i][1].toFixed(1)+" "+p[i][0].toFixed(1)+","+p[i][1].toFixed(1)}return d}
   function spark(items,R,color){var B=R.n===1?12:Math.max(2,Math.min(10,R.n)),a=series(items,R.sd,R.n,B),mx=Math.max.apply(null,a.concat([1]));
     var p=a.map(function(v,i){return[i*100/(B-1),28-v/mx*24]});
@@ -367,8 +455,9 @@ var DZ=(function(){
   function render(c){css();CURX=c.cur;
     var R=range(),sales=c.sales.map(function(i){return{date:i.date,hour:parseInt(String((i.pos&&i.pos.at)||"").slice(11,13),10)||0,v:num(i.totalKES),inv:i}});
     var inP=sales.filter(function(x){return inR(x.date,R.s,R.e)}),prevP=sales.filter(function(x){return inR(x.date,R.ps,R.pe)});
-    var tIn=sum(inP,function(x){return x.v}),tPrev=sum(prevP,function(x){return x.v});
-    var aIn=inP.length?tIn/inP.length:0,aPrev=prevP.length?tPrev/prevP.length:0;
+    var rf=(c.refunds||[]).map(function(r){return{date:r.date,hour:parseInt(String(r.at||"").slice(11,13),10)||0,v:-num(r.amount)}}),rfIn=rf.filter(function(x){return inR(x.date,R.s,R.e)}),rfPrev=rf.filter(function(x){return inR(x.date,R.ps,R.pe)});
+    var gIn=sum(inP,function(x){return x.v}),gPrev=sum(prevP,function(x){return x.v}),tIn=gIn+sum(rfIn,function(x){return x.v}),tPrev=gPrev+sum(rfPrev,function(x){return x.v}),all=sales.concat(rf);
+    var aIn=inP.length?gIn/inP.length:0,aPrev=prevP.length?gPrev/prevP.length:0;
     var money=function(n){return'<span class="dz-cu">'+E(c.cur())+"</span>"+kfmt(n)};
     var label=P.key==="today"?"today":"over the last "+R.n+" days";
     var first=String(c.name||"").trim().split(/\s+/)[0]||"there",hr=new Date().getHours(),greet=hr<12?"Good morning":hr<17?"Good afternoon":"Good evening";
@@ -376,11 +465,11 @@ var DZ=(function(){
     var kpi=function(o){return'<div class="dz-kpi'+(o.lime?" lime":"")+'"><div class="dz-kh"><span class="dz-ic"><i class="dz-i">'+o.icon+'</i></span><span class="dz-kl">'+o.label+'</span><button type="button" class="dz-go" aria-label="Open '+o.label+'" data-go="'+o.go+'"><i class="dz-i">↗</i></button></div><div class="dz-kv">'+o.value+'</div><div class="dz-kf">'+o.chip+"<small>"+o.sub+"</small></div>"+(o.spark||"")+"</div>"};
     var st=c.st;
     var kpis='<div class="dz-kpis">'+
-      kpi({lime:1,icon:"$",label:"Sales",go:"sales",value:money(tIn),chip:chip(tIn,tPrev),sub:inP.length+(inP.length===1?" sale":" sales"),spark:spark(sales,R,"#111")})+
+      kpi({lime:1,icon:"$",label:"Sales",go:"sales",value:money(tIn),chip:chip(tIn,tPrev),sub:inP.length+(inP.length===1?" sale":" sales")+(rfIn.length?" · "+rfIn.length+" refund"+(rfIn.length===1?"":"s"):""),spark:spark(all,R,"#111")})+
       kpi({icon:"#",label:"Transactions",go:"sales",value:String(inP.length),chip:chip(inP.length,prevP.length),sub:c.held+" held",spark:spark(sales.map(function(x){return{date:x.date,hour:x.hour,v:1}}),R,"#2f80ed")})+
       kpi({icon:"≈",label:"Avg. transaction",go:"sales",value:money(aIn),chip:chip(aIn,aPrev),sub:"per sale"})+
       kpi({icon:"!",label:"Low stock",go:"sell",value:String(st.low+st.out),chip:st.out?'<span class="dz-chip down"><i class="dz-i">▼</i> '+st.out+" out</span>":'<span class="dz-chip up"><i class="dz-i">✓</i> None out</span>',sub:st.n+" products"})+"</div>";
-    var rev=card("Sales",'<b class="dz-big">'+money(tIn)+"</b> "+chip(tIn,tPrev)+' <span class="dz-key"><i class="cur"></i>This period <i class="prev"></i>Previous</span>',["sales","All sales"],chart(sales,R),"rev");
+    var rev=card("Sales",'<b class="dz-big">'+money(tIn)+"</b> "+chip(tIn,tPrev)+' <span class="dz-key"><i class="cur"></i>This period <i class="prev"></i>Previous</span>',["sales","All sales"],chart(all,R),"rev");
     var pm={};inP.forEach(function(x){var i=x.inv,te=(i.pos&&i.pos.tenders)||[];te.forEach(function(t){var a=num(t.a);if(t.m==="Cash")a=Math.max(a-num(i.pos.change),0);if(a>0)pm[t.m]=(pm[t.m]||0)+a})});
     var pk=Object.keys(pm).sort(function(a,b){return pm[b]-pm[a]}).slice(0,5),pmax=Math.max.apply(null,pk.map(function(k){return pm[k]}).concat([1])),ptot=pk.reduce(function(s,k){return s+pm[k]},0);
     var pay=card("Payment methods",pk.length?cur()+" "+kfmt(ptot)+" collected":"Nothing collected yet",["sales","All sales"],
@@ -405,10 +494,10 @@ var DZ=(function(){
   return{render:render,p:function(k){P.key=k;renderDash()}}})();
 window.DZ=DZ;
 function dashKpi(){var sh=myShift(),c=cfg(),st=dashStock();
-  var drawer=sh?r2((Number(sh.openingFloat)||0)+cashIn(shiftSales(sh))):0;
+  var drawer=sh?shiftExpected(sh):0;
   var t0=term;term="";var all=catalogue();term=t0;
   var lowL=all.filter(function(x){return x.have<=5}).sort(function(a,b){return a.have-b.have}).slice(0,5);
-  $("dKpi").innerHTML=DZ.render({sales:(D.invoices||[]).filter(function(i){return i&&i.source==="POS"}),st:st,held:lsg("pos_held",[]).length,queue:lsg("pos_queue",[]).length,online:navigator.onLine,
+  $("dKpi").innerHTML=DZ.render({sales:(D.invoices||[]).filter(function(i){return i&&i.source==="POS"}),refunds:D.posRefunds||[],st:st,held:lsg("pos_held",[]).length,queue:lsg("pos_queue",[]).length,online:navigator.onLine,
     shift:!!sh,drawer:drawer,drawerTxt:money(drawer),till:c.till,name:S.name,company:(D.orgInfo&&D.orgInfo.name)||S.companyName,cur:cur,low:lowL})}
 function dashProds(){var t0=term;term=dq;var all=catalogue();term=t0;
   if(dfilter==="low")all=all.filter(function(x){return x.have>0&&x.have<=5});else if(dfilter==="out")all=all.filter(function(x){return x.have<=0});
@@ -452,7 +541,7 @@ rr.querySelectorAll("[data-bk]").forEach(function(b){b.onclick=function(){var u=
 
 
 /* highlight the sidebar button of the module that is open */
-(function(){var m={mShift:"bShift",mHeld:"bHeld",mToday:"bToday",mRep:"bRep",mPref:"bPref",mSet:"bSet"};
+(function(){var $=function(i){return document.getElementById(i)},m={mShift:"bShift",mHeld:"bHeld",mToday:"bToday",mRep:"bRep",mPref:"bPref",mSet:"bSet"};
 function sync(){var open=null;Object.keys(m).forEach(function(k){var e=$(k);if(e&&e.classList.contains("on"))open=m[k]});
   Object.keys(m).forEach(function(k){var b=$(m[k]);if(b)b.classList.toggle("on",m[k]===open)});
   var v=document.getElementById("app").classList.contains("v-dash");$("bDash").classList.toggle("on",!open&&v);$("bSell").classList.toggle("on",!open&&!v)}

@@ -5,3 +5,11 @@
 - The Products grid (All / Low stock / Out of stock, search and product cards) no longer shows on the dashboard. Products are still on the Sell screen.
 - Files changed: index.html, app.js (dashboard replaced inside the existing file), landing-gate.js, sw.js (cache version).
 - Selling, Shift, Held sales, Today's sales, Settings and the other screens are untouched.
+
+## Refunds, end-of-day report and barcode scanning (8 Dec 2026)
+- **Refunds:** Sales (left menu) now opens any day (date box at the top) with a Refund button on each receipt. Pick how many of each item come back, how to pay back (Cash, M-Pesa, ...) and a reason. Stock goes back to the same warehouse, cash refunds come off the drawer, a refund slip prints, and the dashboard shows net sales. Refunds are saved in a new key, posRefunds. Credit or unpaid sales are blocked: issue a credit note in Acacia Books for those. Refunds need a connection.
+- **End-of-day report:** the Shift screen shows sales, discounts, VAT, refunds, payments by method, expected cash and, on closing, counted cash and the difference. "Print shift report" any time; closing the shift prints the end-of-day report. Expected cash now includes cash refunds.
+- **Barcode scanning:** a USB or Bluetooth scanner works anywhere on the Sell screen (it types into the search box and presses Enter). Items match by SKU or by a barcode / ean / upc / gtin / code field. A camera button (phone or tablet browsers that support it) scans too. A short beep confirms each item added.
+- **Fix:** the sidebar highlight script crashed on every page load ("$ is not defined"); fixed.
+- Files changed: app.js, index.html, sw.js (cache version).
+- Not done: Acacia Books does not read posRefunds yet, so post a credit note there for the ledger (and eTIMS if the sale was fiscalised).
