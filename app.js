@@ -420,17 +420,14 @@ function dashProds(){var t0=term;term=dq;var all=catalogue();term=t0;
   dashProds.list=list;
   document.querySelectorAll("#dChips button").forEach(function(b){b.classList.toggle("on",b.dataset.f===dfilter)})}
 function renderDash(){var d=$("dash");if(!S||!d||!$("dKpi")||!$("app").classList.contains("v-dash"))return;
-  try{dashKpi();dashProds()}catch(e){}}
+  try{dashKpi()}catch(e){}}
 (function(){var d=$("dash");if(!d)return;
   d.innerHTML='<div id="dKpi"></div>'
-   +'<div class="dprodhead"><h3 class="dsec">Products</h3><div class="dchips" id="dChips"><button type="button" data-f="all" class="on">All</button><button type="button" data-f="low">Low stock</button><button type="button" data-f="out">Out of stock</button></div><input id="dQ" type="search" placeholder="Search products" autocomplete="off" aria-label="Search products"></div>'
-   +'<div class="count" id="dCount"></div><div class="dgrid" id="dProds"></div>';
   var go={sell:function(){setView("sell")},shift:function(){$("bShift").click()},held:function(){$("bHeld").click()},sales:function(){$("bToday").click()},pref:function(){$("bPref").click()},set:function(){$("bSet").click()}};
   d.addEventListener("click",function(e){
     var g=e.target.closest("[data-go]");if(g){var f=go[g.dataset.go];if(f)f();return}
     var c=e.target.closest("#dChips button");if(c){dfilter=c.dataset.f;dashProds();return}
     var p=e.target.closest(".dp");if(p){var x=(dashProds.list||[])[+p.dataset.i];if(x){var n0=cart.length,q0=cart.reduce(function(s,l){return s+l.qty},0);addToCart(x);if(cart.reduce(function(s,l){return s+l.qty},0)>q0)toast("Added "+x.it.name+" to the sale");dashKpi()}}});
-  $("dQ").addEventListener("input",function(){dq=this.value;dashProds()});
   $("bDash").onclick=function(){setView("dash")};$("bSell").onclick=function(){setView("sell")};
   setView(lsg("pos_view","dash"));
 })();
