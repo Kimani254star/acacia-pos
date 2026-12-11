@@ -13,3 +13,8 @@
 - **Fix:** the sidebar highlight script crashed on every page load ("$ is not defined"); fixed.
 - Files changed: app.js, index.html, sw.js (cache version).
 - Not done: Acacia Books does not read posRefunds yet, so post a credit note there for the ledger (and eTIMS if the sale was fiscalised).
+
+## Dashboard period filter
+- The period pills on the dashboard are now a dropdown: This financial year, Last financial year, Year to date, This month, Last month, This quarter, Last quarter, Last 30 days, Last 90 days, Last 12 months, This week, Today, All time, Custom range. From/To dates beside it show the selected range; editing them switches to Custom range.
+- Financial year starts in October (set window.ACX_FISCAL_START_MONTH to 1-12 to change it); quarters follow the financial year. The default view is unchanged.
+- File changed: app.js.
