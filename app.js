@@ -48,45 +48,6 @@ async function login(){
     lss("pos_session",S);await start();
   }catch(x){$("err").textContent="Could not reach Acacia. Check your connection."}finally{$("lb").disabled=false}
 }
-/* ---------- Support Hub control: deletion, approval/suspension, payment and expiry, users ----------
- * OK is true only after the latest check passed. Sales are not taken or uploaded without it.
- * If the cloud cannot be reached the check passes, apart from the POS end date already on this device. */
-var OK=false,locked=false,beatAt=0,checking=null;
-async function access(){
-  var cid=S.companyId,row=null,a=D.appAddons&&D.appAddons.pos;
-  try{var r=await rest("rpc/acx_account_state",{method:"POST",body:JSON.stringify({p_company:low(cid),p_login:low(S.email)})});
-    if((await r.json())==="deleted")return{deleted:true,why:"This account was removed by Acacia support."}}catch(e){}
-  try{row=(await(await rest("acacia_company_status?select=*&company_id=eq."+encodeURIComponent(cid))).json())[0]||null}catch(e){}
-  var st=row&&row.status;
-  if(st==="pending")return{title:"Waiting for approval",why:"Your company is waiting for approval by Acacia support."};
-  if(st&&st!=="active")return{title:"Company account "+st,why:"Your company account is \""+st+"\". Please contact Acacia support."};
-  try{var k=await getKey("appAddons");a=k?(parse(k.value)||{}).pos:null}catch(e){}
-  if(!(a&&a.active&&(!a.until||a.until>=today())))return{addon:true,why:a&&a.active?"Your POS access ended on "+a.until+".":""};
-  /* the cheaper POS price depends on a paid Books plan, so it locks when that plan lapses */
-  if(a.mode==="linked"&&row){var paid=row.paid_until&&new Date(row.paid_until),lapsed=paid&&!isNaN(paid)&&paid<new Date();
-    if(lapsed||(row.downgraded_at&&low(row.plan)==="free"&&!row.paid_until))return{title:"Subscription expired",why:"Your Acacia Books subscription has expired. Renew it in Books to continue using POS."}}
-  return null;
-}
-function beat(){if(Date.now()-beatAt<3e5)return;beatAt=Date.now();
-  rest("rpc/acx_heartbeat",{method:"POST",body:JSON.stringify({p_company:S.companyId,p_app:"pos",p_user:S.email,p_role:String(S.role||"")})}).catch(function(){beatAt=0})}
-function enforce(){
-  if(!S)return Promise.resolve(false);
-  if(checking)return checking;
-  checking=access().then(function(x){
-    checking=null;
-    if(!x){OK=true;beat();if(locked){locked=false;$("mLock").classList.remove("on");fillStatic();render()}return true}
-    OK=false;locked=true;
-    if(x.deleted){S=null;localStorage.removeItem("pos_session");try{sessionStorage.setItem("pos_msg",x.why)}catch(e){}location.hash="signin";location.reload();return false}
-    $("lkTitle").textContent=x.title||"Acacia POS is not active";
-    $("lkAddon").style.display=x.addon?"":"none";
-    $("lkWhy").textContent=(x.why?x.why+" ":"")+"Company ID checked: "+S.companyId;
-    $("mLock").classList.add("on");
-    $("lkHelp").onclick=function(){if(window.acxOpenSupportPanel)window.acxOpenSupportPanel()};
-    $("lkOut").onclick=function(){localStorage.removeItem("pos_session");location.reload()};
-    return false});
-  return checking;
-}
-document.addEventListener("visibilitychange",function(){if(!document.hidden&&S)enforce()});
 async function loadAll(){
   var keys="warehouses,customers,banks,orgInfo,priceList,appBaseCurrency,appDecimalPlaces,posSettings,posShifts,posRefunds,invoices,posPayments,appAddons,inventory,posItemImages,chartOfAccounts";
   var r1=await rest("company_state?company_id=eq."+encodeURIComponent(S.companyId)+"&select=key,value&key=in.("+keys+")"),a=await r1.json();
@@ -100,7 +61,7 @@ async function loadAll(){
 async function start(){
   $("login").style.display="none";$("app").style.display="grid";
   try{await loadAll()}catch(e){toast("Could not load data: "+e.message);return}
-  if(!(await enforce()))return;
+  var a=D.appAddons&&D.appAddons.pos;if(!(a&&a.active&&(!a.until||a.until>=today()))){$("lkWhy").textContent=(a&&a.active?"Your POS access ended on "+a.until+". ":"")+(a&&a.mode?"Plan: "+(a.mode==="linked"?"Paid Books plan (KES 500/month)":"Free Books plan (KES 2,500/month)")+". ":"")+"Company ID checked: "+S.companyId;$("mLock").classList.add("on");$("lkOut").onclick=function(){localStorage.removeItem("pos_session");location.reload()};return}
   fillStatic();render();flushQueue();
 }
 function cfg(){var s=D.posSettings||{},l=lsg("pos_local",{});return{till:l.till||"T1",wh:l.wh||"",walk:s.walk||"Walk-in Customer",days:s.days!=null?s.days:30,neg:!!s.neg,foot:s.foot||"Thank you for shopping with us.",map:s.map||{}}}
@@ -235,7 +196,6 @@ function nextNumber(till){var pre="POS"+till.replace(/[^A-Za-z0-9]/g,"")+"-",mx=
   (D.invoices||[]).concat(lsg("pos_queue",[]).map(function(q){return q.invoice})).forEach(function(i){var n=String(i&&(i.posRef||i.invoiceNumber)||"");if(n.indexOf(pre)===0){var v=parseInt(n.slice(pre.length),10);if(v>mx)mx=v}});
   var l=lsg("pos_counter_"+S.companyId+pre,0);return pre+String(Math.max(mx,l)+1).padStart(5,"0")}
 $("pOk").onclick=async function(){
-  if(!OK){toast("Checking your access, try again in a moment");return}
   if(pay.msg)return;var btn=this;btn.disabled=true;var c=cfg(),cs=calc(),t=total(),now=new Date(),date=today(),acctSum=0,paid=0,cashIn=0;
   tenders.forEach(function(x){var a=Number(x.a)||0;if(x.m==="On account")acctSum+=a;else{paid+=a;if(x.m==="Cash")cashIn+=a}});
   var change=pay.change||0,applied=r2(paid-change),no=nextNumber(c.till),acct="";
@@ -250,7 +210,7 @@ $("pOk").onclick=async function(){
   var pays=[],left=applied;
   tenders.forEach(function(x,i){if(x.m==="On account")return;var a=Number(x.a)||0;if(x.m==="Cash")a=Math.max(r2(a-change),0);if(a<=0)return;a=Math.min(a,left);left=r2(left-a);
     var bank=(x.b||c.map[x.m]||c.map.Cash||"");pays.push({id:id+"-"+i,invoiceId:id,invoiceNumber:no,date:date,amount:a,method:x.m,bank:bank,reference:no+(x.ref?" "+x.ref:""),status:"pending",app:"POS"})});
-  var rec={co:S.companyId,invoice:inv,pays:pays,customer:inv.customer,walk:inv.customer===c.walk};
+  var rec={invoice:inv,pays:pays,customer:inv.customer,walk:inv.customer===c.walk};
   var q=lsg("pos_queue",[]);q.push(rec);lss("pos_queue",q);lss("pos_counter_"+S.companyId+"POS"+c.till.replace(/[^A-Za-z0-9]/g,"")+"-",parseInt(no.split("-").pop(),10));
   lastSale={inv:inv,paid:paid,change:change,tendered:paid};
   cart=[];renderCart();close_();$("dTot").textContent=cur()+" "+money(cs.total);$("dChg").textContent=money(change);open_("mDone");$("dNote").textContent="Saving to Acacia Books…";btn.disabled=false;
@@ -274,7 +234,7 @@ async function deductStock(r){if(r.invoice.stockDone)return;r.stk=r.stk||{};var 
     if(key){await mutate(key,function(a){return deductArr(Array.isArray(a)?a:[],by[w])},[])}
     r.stk[w]=1;saveRec(r)}
   r.invoice.stockDone=true;saveRec(r)}
-async function flushQueue(){if(flushing||!S||!OK)return true;var q=lsg("pos_queue",[]).filter(function(x){return!x.co||x.co===S.companyId});if(!q.length){hdr();return true}flushing=true;var ok=true;
+async function flushQueue(){if(flushing||!S)return true;var q=lsg("pos_queue",[]);if(!q.length){hdr();return true}flushing=true;var ok=true;
   try{for(var i=0;i<q.length;i++){var r=q[i];
     await deductStock(r);
     await mutate("invoices",function(a){a=Array.isArray(a)?a:[];if(!a.some(function(x){return x&&x.id===r.invoice.id}))a.push(r.invoice);return a},[]);
@@ -282,7 +242,7 @@ async function flushQueue(){if(flushing||!S||!OK)return true;var q=lsg("pos_queu
     var cur2=lsg("pos_queue",[]).filter(function(x){return x.invoice.id!==r.invoice.id});lss("pos_queue",cur2)}
   }catch(e){ok=false}finally{flushing=false}
   if(ok){try{await loadAll();renderGrid()}catch(e){}}hdr();return ok}
-setInterval(function(){if(S)enforce().then(function(ok){if(!ok)return;flushQueue();if(!lsg("pos_queue",[]).length&&!cart.length)loadAll().then(function(){fillCust();renderGrid();hdr()}).catch(function(){})})},60000);
+setInterval(function(){if(S){flushQueue();if(!lsg("pos_queue",[]).length&&!cart.length)loadAll().then(function(){fillCust();renderGrid();hdr()}).catch(function(){})}},60000);
 window.addEventListener("online",function(){flushQueue()});
 
 /* ---------- shifts ---------- */
@@ -605,7 +565,6 @@ $("sSave").onclick=async function(){var map={};document.querySelectorAll("#sMap 
   try{await mutate("posSettings",function(){return n},{});D.posSettings=n}catch(e){toast(e.message);return}close_();fillStatic();render();toast("Settings saved")};
 $("bOut").onclick=function(){if(cart.length&&!confirm("Log out and lose the current sale?"))return;localStorage.removeItem("pos_session");location.reload()};
 $("lb").onclick=login;$("lp").addEventListener("keydown",function(e){if(e.key==="Enter")login()});
-try{var m=sessionStorage.getItem("pos_msg");if(m){$("err").textContent=m;sessionStorage.removeItem("pos_msg")}}catch(e){}
 var ss=lsg("pos_session",null);if(ss&&ss.companyId){S=ss;start()}
 
 /* right tools rail: same buttons as Acacia Books. Pages open in Books (set window.ACACIA_BOOKS_URL in config.js to change) */
