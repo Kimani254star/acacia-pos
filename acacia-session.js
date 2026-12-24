@@ -87,3 +87,24 @@
 
   w.AcxSession = { add: add, list: list, clear: clear, start: start, login: login, accountFirst: accountFirst };
 })(window);
+
+/* HTML helpers used by the escaping done in app-1/2/3.js. They are defined here because this file loads first. */
+(function (w) {
+  if (!w.__invEsc) w.__invEsc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  /* for fields that may hold formatted text (notes, terms, descriptions): keep simple formatting, drop scripts, handlers and unsafe links */
+  w.__acxClean = function (v) {
+    if (v == null) return ''; v = String(v);
+    if (!/[<&]/.test(v)) return v;
+    try {
+      var d = new DOMParser().parseFromString('<body>' + v + '</body>', 'text/html');
+      d.querySelectorAll('script,style,iframe,object,embed,link,meta,base,form,svg,math,template').forEach(function (n) { n.remove(); });
+      d.querySelectorAll('*').forEach(function (el) {
+        Array.prototype.slice.call(el.attributes).forEach(function (a) {
+          var n = a.name.toLowerCase(), val = a.value;
+          if (n.indexOf('on') === 0 || n === 'srcdoc' || n === 'formaction' || ((n === 'href' || n === 'src' || n === 'action' || n === 'xlink:href') && !/^\s*(https?:|mailto:|tel:|#|\/|data:image\/(png|jpe?g|gif|webp);)/i.test(val))) el.removeAttribute(a.name);
+        });
+      });
+      return d.body.innerHTML;
+    } catch (e) { return w.__invEsc(v); }
+  };
+})(window);

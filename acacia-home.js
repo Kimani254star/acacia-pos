@@ -36,6 +36,8 @@
     var m = e.data && e.data.acx;
     if (box && e.source === box.contentWindow && (m === 'login' || m === 'register')) enter(m === 'register');
   });
-  if (!was && location.hash !== '#signin') show();
-  setInterval(function () { var now = signedIn(); if (now !== was) { was = now; now ? hide() : show(); } }, 1000);
+  /* once signed in, drop #signin so a log out that reloads the page lands on the home page */
+  function clean() { if (location.hash === '#signin') history.replaceState(null, '', location.pathname + location.search); }
+  if (was) clean(); else if (location.hash !== '#signin') show();
+  setInterval(function () { var now = signedIn(); if (now !== was) { was = now; if (now) { clean(); hide(); } else show(); } }, 1000);
 })(window, document);
