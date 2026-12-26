@@ -1,152 +1,51 @@
-/* Acacia Support popup — same help options as Acacia Books: Navigate, AI Assistant, Chat, Email.
-   Self-contained: injects its own styles and button, reads this app's own menu (NAV / goTo) to jump to screens. */
+/* Acacia Support popup (Acacia POS) - same look and help options as Acacia Books: a "Support" button, then Navigate, AI Assistant, Chat, Email.
+   Self-contained: injects its own styles and button. The Navigate list is read from this app's own left sidebar, so it always matches the menu. */
 (function () {
   'use strict';
   if (window.__acxHelp) return; window.__acxHelp = true;
   var CFG = {
- "app": "Stock Count",
- "title": "Acacia Stock Count",
- "email": "developeracaciabooks@gmail.com,adminacaciabooks@gmail.com",
- "screens": [
-  {
-   "id": "home",
-   "module": "Home",
-   "desc": "the Home screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "home"
-   ]
-  },
-  {
-   "id": "books",
-   "module": "Stock in Books",
-   "desc": "the Stock in Books screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "stock in books"
-   ]
-  },
-  {
-   "id": "reports",
-   "module": "Reports",
-   "desc": "the Reports screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "reports"
-   ]
-  },
-  {
-   "id": "assessments",
-   "module": "Assessments",
-   "desc": "the Assessments screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "assessments"
-   ]
-  },
-  {
-   "id": "variance",
-   "module": "Variance",
-   "desc": "the Variance screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "variance"
-   ]
-  },
-  {
-   "id": "recounts",
-   "module": "Recounts",
-   "desc": "the Recounts screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "recounts"
-   ]
-  },
-  {
-   "id": "approvals",
-   "module": "Approvals",
-   "desc": "the Approvals screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "approvals"
-   ]
-  },
-  {
-   "id": "assignments",
-   "module": "Assignments",
-   "desc": "the Assignments screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "assignments"
-   ]
-  },
-  {
-   "id": "stockreports",
-   "module": "Stock Reports",
-   "desc": "the Stock Reports screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "stock reports"
-   ]
-  },
-  {
-   "id": "audit",
-   "module": "Audit",
-   "desc": "the Audit screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "audit"
-   ]
-  },
-  {
-   "id": "appearance",
-   "module": "Appearance",
-   "desc": "the Appearance screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "appearance"
-   ]
-  },
-  {
-   "id": "about",
-   "module": "About",
-   "desc": "the About screen.",
-   "tip": "Open it from the menu.",
-   "keywords": [
-    "about"
-   ]
-  }
- ],
- "general": []
-};
-
-  /* ---------- knowledge base: one entry per screen + a few general ones ---------- */
-  var KB = CFG.screens.map(function (s) {
-    var m = s.module.toLowerCase();
-    return {
-      module: s.module, tab: s.id,
-      keywords: (s.keywords || []).concat([m, 'navigate ' + m, 'open ' + m, 'where is ' + m]),
-      answer: (s.icon || '📍') + ' <b>' + s.module + '</b> — ' + s.desc + '\n\nHow to get there:\n1. Open the left sidebar.\n2. Click <b>' + s.module + '</b>.\n3. ' + s.tip
-    };
-  }).concat(CFG.general || []);
-
-  var history = [];
+    app: "POS", title: "Acacia POS", email: "developeracaciabooks@gmail.com,adminacaciabooks@gmail.com",
+    nav: "#side button", skip: "#bOut", active: ".on",
+    general: [{"module": "Sign in & data sync", "keywords": ["sync", "syncing", "another device", "other computer", "phone", "data missing", "lost data", "login", "sign in", "same email", "company name", "teammate", "team member"], "answer": "☁️ <b>Sign in & data sync</b>\n\nSign in with the same <b>email and company name</b> on any computer or phone and you get the same company data.\n1. Changes are saved to the cloud a few seconds after you make them.\n2. The app also checks for your teammates' changes about every 30 seconds.\n3. If two people edit at once, both sets of changes are kept (records are merged, not replaced).\n4. If you are offline, your work is kept in this browser and syncs when you are back online."}]
+  };
+  CFG.screens = [];
+  var KB = [], NAVEL = {}, history = [];
   function $(id) { return document.getElementById(id); }
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  if (!window.acxSession) window.acxSession = function () { try { var u = JSON.parse(localStorage.getItem('pos_session') || 'null'); return u && u.companyId ? { companyId: String(u.companyId), obj: u } : null; } catch (e) { return null; } };
+
 
   /* ---------- app hooks ---------- */
-  function session() { try { var u = JSON.parse(localStorage.getItem('acxst_user') || 'null'); return u && u.companyId ? { companyId: String(u.companyId), obj: u } : null; } catch (e) { return null; } }
-  function loggedIn() { try { return !!localStorage.getItem('acxst_user'); } catch (e) { return false; } }
-  function currentId() { try { return null; } catch (e) { return null; } }
+  function loggedIn() { try { var u = JSON.parse(localStorage.getItem('pos_session') || 'null'); return !!(u && u.companyId); } catch (e) { return false; } }
+  function navItems() {
+    var out = [], seen = {};
+    Array.prototype.forEach.call(document.querySelectorAll(CFG.nav), function (el) {
+      if (CFG.skip && el.matches(CFG.skip)) return;
+      var t = (el.textContent || '').replace(/\s+/g, ' ').trim().replace(/\s*\d+$/, '').trim();
+      if (!t || t.length > 40 || seen[t]) return; seen[t] = 1;
+      out.push({ el: el, label: t });
+    });
+    return out;
+  }
+  function refreshKB() {
+    NAVEL = {};
+    var rows = navItems();
+    CFG.screens = rows.map(function (r, i) { var id = 'n' + i; NAVEL[id] = r.el; return { id: id, module: r.label, el: r.el }; });
+    KB = CFG.screens.map(function (s) {
+      var m = s.module.toLowerCase();
+      return { module: s.module, tab: s.id, keywords: [m, 'navigate ' + m, 'open ' + m, 'where is ' + m],
+        answer: '\ud83d\udccd <b>' + esc(s.module) + '</b>\n\nHow to get there:\n1. Open the left sidebar.\n2. Click <b>' + esc(s.module) + '</b>.' };
+    }).concat(CFG.general || []);
+  }
   function currentScreen() {
-    var id = currentId();
-    for (var i = 0; i < CFG.screens.length; i++) if (CFG.screens[i].id === id) return CFG.screens[i];
+    for (var i = 0; i < CFG.screens.length; i++) { var el = CFG.screens[i].el; if (el && el.matches && el.matches(CFG.active)) return CFG.screens[i]; }
     return null;
   }
   function go(id) {
-    try { var b = document.createElement('button'); b.setAttribute('data-a', 'nav'); b.setAttribute('data-s', id); b.hidden = true; document.body.appendChild(b); b.click(); b.remove(); } catch (e) { console.error(e); }
+    try { var el = NAVEL[id]; if (el) el.click(); } catch (e) { console.error(e); }
     $('acxhPop').classList.remove('open');
   }
+  refreshKB();
 
   /* ---------- styles + markup ---------- */
   var css = '' +
@@ -190,26 +89,26 @@
     fab.id = 'acxhFab'; fab.type = 'button'; fab.title = 'Help & Support'; fab.textContent = 'Support';
     var pop = document.createElement('div'); pop.id = 'acxhPop';
     pop.innerHTML =
-      '<div class="acxh-head"><div class="acxh-who"><div class="acxh-av">🤖<i></i></div><div><b>Acacia Support</b><small>How can we help?</small></div></div><button class="acxh-x" data-h="close" type="button">✕</button></div>' +
+      '<div class="acxh-head"><div class="acxh-who"><div class="acxh-av">🤖<i></i></div><div><b>Acacia Support</b><small>How can we help?</small></div></div><button class="acxh-x" data-a="close" type="button">✕</button></div>' +
       '<div class="acxh-ctx" id="acxhCtx"></div>' +
       '<div class="acxh-pane acxh-menu show" id="acxhMenu"><p>Pick how you\'d like help:</p><div class="acxh-grid">' +
-        '<button class="acxh-card" data-h="nav" type="button"><span>🧭</span><b>Navigate</b><span>Find any module & how to get there</span></button>' +
-        '<button class="acxh-card" data-h="ai" type="button"><span>🤖</span><b>AI Assistant</b><span>Ask a question, get an instant answer</span></button>' +
-        '<button class="acxh-card" data-h="chat" type="button"><span>💬</span><b>Chat</b><span>Live chat with our team</span></button>' +
-        '<button class="acxh-card" data-h="email" type="button"><span>✉️</span><b>Email</b><span>Send us an email about this screen</span></button>' +
+        '<button class="acxh-card" data-a="nav" type="button"><span>🧭</span><b>Navigate</b><span>Find any module & how to get there</span></button>' +
+        '<button class="acxh-card" data-a="ai" type="button"><span>🤖</span><b>AI Assistant</b><span>Ask a question, get an instant answer</span></button>' +
+        '<button class="acxh-card" data-a="chat" type="button"><span>💬</span><b>Chat</b><span>Live chat with our team</span></button>' +
+        '<button class="acxh-card" data-a="email" type="button"><span>✉️</span><b>Email</b><span>Send us an email about this screen</span></button>' +
       '</div></div>' +
-      '<div class="acxh-pane" id="acxhNav"><div class="acxh-bar"><button class="acxh-back" data-h="menu" type="button">← Back</button><input id="acxhSearch" placeholder="Search modules…" autocomplete="off"></div><div class="acxh-list" id="acxhRes"></div></div>' +
-      '<div class="acxh-pane" id="acxhAI"><div class="acxh-bar"><button class="acxh-back" data-h="menu" type="button">← Back</button><b style="font-size:13px">🤖 AI Assistant</b></div><div class="acxh-msgs" id="acxhMsgs"></div>' +
-        '<div class="acxh-esc" id="acxhEsc"><button data-h="email" type="button">✉️ Email support</button><button data-h="chat" type="button">💬 Chat with us</button></div>' +
+      '<div class="acxh-pane" id="acxhNav"><div class="acxh-bar"><button class="acxh-back" data-a="menu" type="button">← Back</button><input id="acxhSearch" placeholder="Search modules…" autocomplete="off"></div><div class="acxh-list" id="acxhRes"></div></div>' +
+      '<div class="acxh-pane" id="acxhAI"><div class="acxh-bar"><button class="acxh-back" data-a="menu" type="button">← Back</button><b style="font-size:13px">🤖 AI Assistant</b></div><div class="acxh-msgs" id="acxhMsgs"></div>' +
+        '<div class="acxh-esc" id="acxhEsc"><button data-a="email" type="button">✉️ Email support</button><button data-a="chat" type="button">💬 Chat with us</button></div>' +
         '<form class="acxh-send" id="acxhForm"><input id="acxhQ" placeholder="Ask about ' + esc(CFG.title) + '…" autocomplete="off"><button type="submit">Send</button></form></div>';
     document.body.appendChild(fab); document.body.appendChild(pop);
 
     fab.addEventListener('click', toggle);
     pop.addEventListener('click', function (e) {
-      var t = e.target.closest('[data-h],[data-m],[data-go]'); if (!t) return;
+      var t = e.target.closest('[data-a],[data-m],[data-go]'); if (!t) return;
       if (t.dataset.go) return go(t.dataset.go);
       if (t.dataset.m) return showDetail(t.dataset.m);
-      var a = t.dataset.h;
+      var a = t.dataset.a;
       if (a === 'close') pop.classList.remove('open');
       else if (a === 'menu') show('menu');
       else if (a === 'nav') show('nav');
@@ -234,11 +133,11 @@
     pop.classList.toggle('open');
     if (opening) { updateCtx(); show('menu'); }
   }
-  function updateCtx() {
+  function updateCtx() { refreshKB();
     var bar = $('acxhCtx'), s = currentScreen();
     if (!s) { bar.className = 'acxh-ctx'; bar.innerHTML = ''; return; }
     bar.className = 'acxh-ctx show';
-    bar.innerHTML = '<span>📍 You\'re in <b>' + esc(s.module) + '</b></span><button data-h="ctx" data-name="' + esc(s.module) + '" type="button">Get help with this</button>';
+    bar.innerHTML = '<span>📍 You\'re in <b>' + esc(s.module) + '</b></span><button data-a="ctx" data-name="' + esc(s.module) + '" type="button">Get help with this</button>';
   }
 
   /* ---------- navigate ---------- */
@@ -250,7 +149,7 @@
   }
   function showDetail(name) {
     var e = KB.filter(function (x) { return x.module === name; })[0]; if (!e) return;
-    $('acxhRes').innerHTML = '<div class="acxh-box"><button class="acxh-back" data-h="nav" type="button" style="padding:0 0 6px">← All screens</button><div>' + e.answer.replace(/\n/g, '<br>') + '</div>' +
+    $('acxhRes').innerHTML = '<div class="acxh-box"><button class="acxh-back" data-a="nav" type="button" style="padding:0 0 6px">← All screens</button><div>' + e.answer.replace(/\n/g, '<br>') + '</div>' +
       (e.tab ? '<button class="acxh-go" data-go="' + esc(e.tab) + '" type="button">Take me there →</button>' : '') + '</div>';
   }
 
@@ -304,19 +203,19 @@
     window.location.href = 'mailto:' + CFG.email + '?subject=' + subj + '&body=' + body;
   }
   function openChat() {
-    if (!session()) { alert("Please sign in to chat with support."); return; }
-    window.ACX_APP = CFG.app;
-    window.__SUPA_URL__ = window.__SUPA_URL__ || 'https://xglsampckermarjpczdf.supabase.co';
-    window.__SUPA_KEY__ = window.__SUPA_KEY__ || 'sb_publishable_x-dPR7pzhvJgag9soW0I8w_yfKTmi6A';
-    window.acxSession = session;
     var start = function () { $('acxhPop').classList.remove('open'); window.acxOpenSupportPanel(); };
     if (window.acxOpenSupportPanel) return start();
+    try {
+      var A = window.AcaciaCloud;
+      window.ACX_APP = CFG.app;
+      if (A && A.URL && !window.__SUPA_URL__) { window.__SUPA_URL__ = A.URL; window.__SUPA_KEY__ = A.KEY; }
+      window.acxSession = window.acxSession || function () { try { return CURRENT_USER && CURRENT_USER.companyId ? { companyId: String(CURRENT_USER.companyId), obj: CURRENT_USER } : null; } catch (e) { return null; } };
+    } catch (e) {}
     var s = document.createElement('script'); s.src = 'acacia-support.js';
-    s.onload = start;
-    s.onerror = function () { alert('Live chat could not load. Please use Email.'); };
+    s.onload = function () { if (window.acxOpenSupportPanel) start(); else alert('Support chat loaded but did not start correctly. Please refresh and try again, or use Email.'); };
+    s.onerror = function () { alert('Live chat is not available in this app yet. Please use Email, or ask the AI Assistant.'); };
     document.head.appendChild(s);
   }
-  window.acxOpenHelpChat = openChat;
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
 })();
